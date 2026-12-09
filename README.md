@@ -43,7 +43,9 @@ Consulta la [política de firma de código](#code-signing-policy) y la [privacid
   es obligatorio para unirlo. Un enlace `.m3u8`/`.mpd` pegado a mano también se trata como stream.
   Los vídeos con DRM o cifrados se marcan como protegidos y no se descargan.
 - **YouTube y otros sitios de vídeo con [yt-dlp](https://github.com/yt-dlp/yt-dlp)** (opcional,
-  como ffmpeg): en las páginas de vídeo de YouTube el panel ofrece «YouTube · con yt-dlp», y en
+  como ffmpeg): en las páginas de vídeo de YouTube y en los reels y publicaciones de Instagram el
+  panel ofrece «YouTube · con yt-dlp» / «Instagram · con yt-dlp», y un enlace de estos sitios pegado
+  en «Añadir URL» (por ejemplo `https://www.instagram.com/reels/…`) también se descarga con yt-dlp. En
   cualquier otra página el menú contextual «Descargar el vídeo de esta página con OwnIDM (yt-dlp)»
   sirve para los [sitios que soporta yt-dlp](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md).
   OwnIDM muestra las calidades (resolución, solo audio) con el tamaño de los archivos que se van a

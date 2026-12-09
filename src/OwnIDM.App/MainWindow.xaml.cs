@@ -14,6 +14,7 @@ using OwnIDM.Core.Scheduling;
 using OwnIDM.Core.Torrents;
 using OwnIDM.Core.Update;
 using OwnIDM.Core.Util;
+using OwnIDM.Core.YtDlp;
 using WinForms = System.Windows.Forms;
 
 namespace OwnIDM.App;
@@ -281,23 +282,15 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 return DownloadKind.Hls;
             if (u.AbsolutePath.EndsWith(".mpd", StringComparison.OrdinalIgnoreCase))
                 return DownloadKind.Dash;
-            if (IsYouTubeVideo(u))
+            if (VideoPage.IsVideoPage(u))
                 return DownloadKind.YtDlp;
         }
         return DownloadKind.Http;
     }
 
-    private static bool IsYouTubeVideo(Uri u)
-    {
-        var host = u.Host.ToLowerInvariant();
-        if (host == "youtu.be")
-            return u.AbsolutePath.Length > 1;
-        if (host is not ("youtube.com" or "www.youtube.com" or "m.youtube.com" or "music.youtube.com"))
-            return false;
-        return u.AbsolutePath == "/watch" && u.Query.Contains("v=", StringComparison.Ordinal) ||
-               u.AbsolutePath.StartsWith("/shorts/", StringComparison.Ordinal) ||
-               u.AbsolutePath.StartsWith("/live/", StringComparison.Ordinal);
-    }
+    /// <summary>An item for a list of links (batch, import): video pages go to yt-dlp.</summary>
+    private DownloadItem CreateQueuedItem(string url) =>
+        _manager.CreateItem(url, kind: VideoPage.IsVideoPage(url) ? DownloadKind.YtDlp : DownloadKind.Http);
 
     private void OnAddUrl(object sender, RoutedEventArgs e)
     {
@@ -321,7 +314,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         if (dialog.ShowDialog() != true)
             return;
         foreach (var url in dialog.Urls)
-            _manager.Add(_manager.CreateItem(url), startNow: false);
+            _manager.Add(CreateQueuedItem(url), startNow: false);
         if (dialog.StartQueue)
             _manager.StartQueue();
         UpdateToolbarState();
@@ -338,7 +331,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             var url = line.Trim();
             if (Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme.StartsWith("http") && _manager.FindByUrl(url) is null)
             {
-                _manager.Add(_manager.CreateItem(url), startNow: false);
+                _manager.Add(CreateQueuedItem(url), startNow: false);
                 added++;
             }
         }

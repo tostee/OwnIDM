@@ -3,7 +3,7 @@
 //    messaging and cancelled in the browser only if the user accepted them in OwnIDM.
 //  * Videos played on a page (direct media files, HLS playlists, DASH manifests) are detected and
 //    offered through an on-page panel and the toolbar popup, configurable per site.
-//  * YouTube pages (which publish no downloadable stream) are offered as a whole to OwnIDM,
+//  * YouTube and Instagram video pages (which publish no downloadable stream) are offered as a whole to OwnIDM,
 //    which downloads them with yt-dlp; the context menu does the same for any other page.
 
 const HOST = "com.ownidm.host";
@@ -223,8 +223,11 @@ async function inspectManifest(url) {
 
 // ------------------------------------------------------------------ pages for yt-dlp
 
-/** Canonical address of a YouTube video page, or null for any other page. */
-function youTubeVideo(url) {
+/**
+ * The video page yt-dlp downloads for this address (YouTube video, Instagram reel or post):
+ * { url, site } with its canonical address, or null for any other page.
+ */
+function pageVideo(url) {
   let u;
   try {
     u = new URL(url);
@@ -232,36 +235,46 @@ function youTubeVideo(url) {
     return null;
   }
   const host = u.hostname.replace(/^(www|m|music)\./, "");
-  if (host === "youtu.be" && u.pathname.length > 1) return `https://www.youtube.com/watch?v=${u.pathname.slice(1)}`;
-  if (host !== "youtube.com") return null;
-  // Drop list=, t=… so yt-dlp gets the one video and not its playlist.
-  const v = u.searchParams.get("v");
-  if (u.pathname === "/watch" && v) return `https://www.youtube.com/watch?v=${encodeURIComponent(v)}`;
-  const m = u.pathname.match(/^\/(shorts|live)\/([\w-]+)/);
-  return m ? `https://www.youtube.com/${m[1]}/${m[2]}` : null;
+  if (host === "youtu.be" && u.pathname.length > 1) {
+    return { url: `https://www.youtube.com/watch?v=${u.pathname.slice(1)}`, site: "YouTube" };
+  }
+  if (host === "youtube.com") {
+    // Drop list=, t=… so yt-dlp gets the one video and not its playlist.
+    const v = u.searchParams.get("v");
+    if (u.pathname === "/watch" && v) return { url: `https://www.youtube.com/watch?v=${encodeURIComponent(v)}`, site: "YouTube" };
+    const m = u.pathname.match(/^\/(shorts|live)\/([\w-]+)/);
+    return m ? { url: `https://www.youtube.com/${m[1]}/${m[2]}`, site: "YouTube" } : null;
+  }
+  if (host === "instagram.com") {
+    // /reel/ID, /reels/ID, /p/ID, /tv/ID, also after the account name; igsh= and the like are dropped.
+    const m = u.pathname.match(/^\/(?:[\w.]+\/)?(p|reels?|tv)\/([\w-]+)/);
+    if (!m || m[2] === "audio") return null;
+    return { url: `https://www.instagram.com/${m[1] === "reels" ? "reel" : m[1]}/${m[2]}/`, site: "Instagram" };
+  }
+  return null;
 }
 
-function youTubeTitle(title) {
-  return cleanTitle((title || "").replace(/^\(\d+\)\s*/, "").replace(/\s*-\s*YouTube$/, ""));
+function pageVideoTitle(title) {
+  return cleanTitle((title || "").replace(/^\(\d+\)\s*/, "").replace(/\s*[-•|]\s*(YouTube|Instagram)$/, ""));
 }
 
-/** Lists the YouTube video of the tab's page in the panel (once per page). */
+/** Lists the video of the tab's page (YouTube, Instagram) in the panel (once per page). */
 async function offerPageVideo(tabId, pageUrl, title) {
-  const url = youTubeVideo(pageUrl);
-  if (!url || !(await videoEnabledFor(pageUrl))) return;
+  const video = pageVideo(pageUrl);
+  if (!video || !(await videoEnabledFor(pageUrl))) return;
   const { nav } = await loadTab(tabId);
   await addDetection(tabId, nav || 0, {
-    url, kind: "ytdlp", label: "YouTube · con yt-dlp", pageUrl, fileName: `${youTubeTitle(title)}.mp4`,
+    url: video.url, kind: "ytdlp", label: `${video.site} · con yt-dlp`, pageUrl, fileName: `${pageVideoTitle(title)}.mp4`,
     protected: false, live: false, size: 0,
   });
 }
 
-/** YouTube changes the title after the address: keep the listed name in step. */
+/** YouTube and Instagram change the title after the address: keep the listed name in step. */
 function renamePageVideo(tabId, title) {
   return withTabLock(tabId, async () => {
     const state = await loadTab(tabId);
     const item = state.items.find((i) => i.kind === "ytdlp");
-    const name = `${youTubeTitle(title)}.mp4`;
+    const name = `${pageVideoTitle(title)}.mp4`;
     if (!item || item.fileName === name) return;
     item.fileName = name;
     await saveTab(tabId, state);
@@ -388,7 +401,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, change, tab) => {
   } else if (change.status === "complete" && tab.url) {
     await offerPageVideo(tabId, tab.url, tab.title); // reloads, tabs open before the extension started
   }
-  if (change.title && youTubeVideo(tab.url)) await renamePageVideo(tabId, change.title);
+  if (change.title && pageVideo(tab.url)) await renamePageVideo(tabId, change.title);
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
@@ -489,9 +502,9 @@ chrome.runtime.onStartup.addListener(updateBadge);
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId === "ownidm-page-video") {
-    const page = youTubeVideo(info.pageUrl) || info.pageUrl;
+    const page = pageVideo(info.pageUrl)?.url || info.pageUrl;
     if (/^https?:/i.test(page)) {
-      sendToOwnIDM({ url: page, referrer: info.pageUrl, fileName: `${youTubeTitle(tab && tab.title)}.mp4`, kind: "ytdlp" });
+      sendToOwnIDM({ url: page, referrer: info.pageUrl, fileName: `${pageVideoTitle(tab && tab.title)}.mp4`, kind: "ytdlp" });
     }
     return;
   }
